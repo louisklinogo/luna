@@ -8,12 +8,13 @@ import {
   RiCalendarLine,
   RiCheckboxCircleLine,
   RiErrorWarningLine,
+  RiAttachment2,
   RiRuler2Line,
   RiSearchLine,
   RiStopLine,
 } from "@remixicon/react";
 import { useChat } from "@ai-sdk/react";
-import { getToolName, isToolUIPart, type UIMessage } from "ai";
+import { getToolName, isToolUIPart, type FileUIPart, type UIMessage } from "ai";
 import { useTriggerChatTransport } from "@trigger.dev/sdk/chat/react";
 import { authorizeWorkspaceChatMessage, mintWorkspaceChatToken, startWorkspaceChatSession } from "@/app/chat/actions";
 import { Button } from "@/components/ui/button";
@@ -38,6 +39,20 @@ const activityLabels: Record<string, string> = {
   getFinancialSummary: "Checked finances",
 };
 
+function downloadSandboxOutput(output: unknown) {
+  if (!output || typeof output !== "object") return;
+  const { filename, base64 } = output as Record<string, unknown>;
+  if (typeof filename !== "string" || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,79}$/.test(filename) ||
+      typeof base64 !== "string" || base64.length > 262144 || !/^[a-zA-Z0-9+/=]+$/.test(base64)) return;
+  const blob = new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type: "application/octet-stream" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 function ChatMessage({ message, streaming }: { message: UIMessage; streaming: boolean }) {
   if (message.role === "user") {
     return (
@@ -46,6 +61,7 @@ function ChatMessage({ message, streaming }: { message: UIMessage; streaming: bo
         {message.parts.map((part, index) => part.type === "text" && (
           <p key={index} className="whitespace-pre-wrap wrap-break-word text-sm leading-6">{part.text}</p>
         ))}
+        {message.parts.map((part, index) => part.type === "file" && <p key={`file-${index}`} className="text-xs text-muted-foreground">{part.filename ?? "Attachment"}</p>)}
         </MessageContent>
       </Message>
     );
@@ -75,6 +91,12 @@ function ChatMessage({ message, streaming }: { message: UIMessage; streaming: bo
         if (!isToolUIPart(part)) return null;
 
         if (part.state === "output-available") {
+          if (getToolName(part) === "sendFile" && part.output && typeof part.output === "object" &&
+              "filename" in part.output && typeof part.output.filename === "string") {
+            return <Button key={part.toolCallId} variant="outline" size="sm" onClick={() => downloadSandboxOutput(part.output)}>
+              Download {part.output.filename}
+            </Button>;
+          }
           const proposal = proposalFromOutput(part.output);
           if (proposal) return <ChatProposal key={proposal.proposalId} proposal={proposal} />;
           const label = activityLabels[getToolName(part)];
@@ -110,6 +132,9 @@ export function PwaChat({ chatId, memberName, workspaceName, workspaceTimezone }
   const [draft, setDraft] = useState("");
   const [authorizing, setAuthorizing] = useState(false);
   const [authorizationFailed, setAuthorizationFailed] = useState(false);
+  const [attachment, setAttachment] = useState<FileUIPart | null>(null);
+  const [attachmentError, setAttachmentError] = useState("");
+  const attachmentInput = useRef<HTMLInputElement>(null);
   const [scrollFade, setScrollFade] = useState(0);
   const [awayFromLatest, setAwayFromLatest] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -164,12 +189,34 @@ export function PwaChat({ chatId, memberName, workspaceName, workspaceTimezone }
       setAwayFromLatest(false);
       setDraft((current) => current.trim() === text ? "" : current);
       setAuthorizing(false);
-      await sendMessage({ text }, { metadata });
+      await sendMessage({ text, ...(attachment ? { files: [attachment] } : {}) }, { metadata });
+      setAttachment(null);
     } catch {
       setAuthorizationFailed(true);
     } finally {
       sending.current = false;
       setAuthorizing(false);
+    }
+  }
+
+  async function selectAttachment(file: File | undefined) {
+    if (!file) return;
+    const types = { csv: "text/csv", txt: "text/plain", json: "application/json" };
+    const ext = file.name.split(".").at(-1)?.toLowerCase();
+    const mediaType = ext && Object.hasOwn(types, ext) ? types[ext as keyof typeof types] : null;
+    if (!mediaType || !file.size || file.size > 64 * 1024) {
+      setAttachmentError("Choose a CSV, TXT or JSON file up to 64 KB.");
+      return;
+    }
+    setAttachmentError("");
+    try {
+      const data = new Uint8Array(await file.arrayBuffer());
+      let bytes = "";
+      for (const value of data) bytes += String.fromCharCode(value);
+      const filename = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/^[^a-zA-Z0-9]+/, "").slice(0, 75) || `file.${ext}`;
+      setAttachment({ type: "file", filename, mediaType, url: `data:${mediaType};base64,${btoa(bytes)}` });
+    } catch {
+      setAttachmentError("Could not read the attachment.");
     }
   }
 
@@ -243,6 +290,7 @@ export function PwaChat({ chatId, memberName, workspaceName, workspaceTimezone }
           )}
 
           {notice && <p role="alert" className="text-sm text-destructive">{notice}</p>}
+          {attachmentError && <p role="alert" className="text-sm text-destructive">{attachmentError}</p>}
 
           <form onSubmit={handleSubmit} className="flex flex-col gap-2">
             <div className="grid gap-1 border bg-card p-2 shadow-sm transition-shadow focus-within:border-ring focus-within:shadow-md">
@@ -262,7 +310,16 @@ export function PwaChat({ chatId, memberName, workspaceName, workspaceTimezone }
                   }
                 }}
               />
-              <div className="flex items-center justify-end gap-2 px-1">
+              <div className="flex items-center gap-2 px-1">
+                <input ref={attachmentInput} type="file" accept=".csv,.txt,.json" hidden onChange={(event) => {
+                  void selectAttachment(event.target.files?.[0]);
+                  event.target.value = "";
+                }} />
+                <Button type="button" variant="ghost" size="icon-sm" aria-label="Attach a data file" disabled={isBusy || authorizing}
+                  onClick={() => attachmentInput.current?.click()}><RiAttachment2 aria-hidden /></Button>
+                {attachment && <Button type="button" variant="ghost" size="sm" disabled={isBusy || authorizing}
+                  onClick={() => setAttachment(null)} aria-label={`Remove ${attachment.filename}`}>{attachment.filename} ×</Button>}
+                <span className="flex-1" />
                 {authorizing && <span role="status" className="sr-only">Sending…</span>}
                 {isBusy ? (
                   <Button type="button" variant="outline" size="icon-sm" aria-label="Stop reply" title="Stop reply" onClick={() => void stop()}><RiStopLine aria-hidden /></Button>

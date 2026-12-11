@@ -65,10 +65,12 @@ function nextDraft(): VariantDraft {
 
 export function CatalogItemDialog({
   item,
+  bespoke = false,
   onClose,
   onSaved,
 }: {
   item: CatalogItemRecord | null;
+  bespoke?: boolean;
   onClose: () => void;
   onSaved: (item: CatalogItemRecord) => void;
 }) {
@@ -101,7 +103,7 @@ export function CatalogItemDialog({
       sku: sku.trim() || null,
       price: price.trim(),
       currency,
-      availability: availability === UNSET ? null : availability,
+      availability: bespoke && kind === "product" ? "made_to_order" : availability === UNSET ? null : availability,
       status,
       durationMinutes: duration.trim() === "" ? null : Number(duration.trim()),
       variants: variants
@@ -153,7 +155,7 @@ export function CatalogItemDialog({
                   }}
                   className="w-fit"
                 >
-                  <FilterOption id="product">Product</FilterOption>
+                  <FilterOption id="product">{bespoke ? "Garment" : "Product"}</FilterOption>
                   <FilterOption id="service">Service</FilterOption>
                 </FilterGroup>
               </div>
@@ -166,7 +168,7 @@ export function CatalogItemDialog({
                 isRequired
               />
               <Input
-                label="Price"
+                label={bespoke && kind === "product" ? "Base price" : "Price"}
                 placeholder="3500 or 3500.00"
                 inputDir="ltr"
                 value={price}
@@ -197,7 +199,7 @@ export function CatalogItemDialog({
                     value={sku}
                     onChange={setSku}
                   />
-                  <div>
+                  {!bespoke && <div>
                     <span className="mb-1.5 block text-sm font-medium text-foreground">Availability</span>
                     <Select
                       aria-label="Availability"
@@ -211,7 +213,7 @@ export function CatalogItemDialog({
                         </SelectItem>
                       ))}
                     </Select>
-                  </div>
+                  </div>}
                 </>
               ) : (
                 <Input
@@ -247,7 +249,7 @@ export function CatalogItemDialog({
               <div className="sm:col-span-2">
                 <Textarea
                   label="Description"
-                  placeholder="Details a customer might ask about: fabric, care, what is included."
+                  placeholder={bespoke ? "Fabric options, construction details, or what’s included." : "Details a customer might ask about: fabric, care, what is included."}
                   rows={3}
                   maxLength={2000}
                   value={description}
@@ -256,7 +258,7 @@ export function CatalogItemDialog({
               </div>
             </div>
 
-            <section className="flex flex-col gap-3">
+            {!bespoke && <section className="flex flex-col gap-3">
               <div className="flex items-center justify-between gap-3">
                 <div>
                   <h3 className="text-sm font-medium text-foreground">Variants</h3>
@@ -316,7 +318,7 @@ export function CatalogItemDialog({
                   />
                 </div>
               ))}
-            </section>
+            </section>}
 
             {error && (
               <p className="text-xs text-destructive" role="alert">

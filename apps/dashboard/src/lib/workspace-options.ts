@@ -61,3 +61,6 @@ export function resolveTimezoneOptions(deviceTimezone?: string): string[] {
 export function formatTimezoneLabel(zone: string): string {
   return zone.replace(/_/g, " ");
 }
+export function isBespokeCatalog(industry: string, name: string) {
+  return /^cimantikos\b/i.test(name.trim()) || /\b(bespoke|couture)\b/i.test(industry);
+}

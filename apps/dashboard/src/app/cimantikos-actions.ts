@@ -321,6 +321,7 @@ const recordPaymentSchema = z.object({
   method: paymentMethodSchema,
   reference: z.string().trim().max(120).optional().nullable(),
   notes: z.string().trim().max(500).optional().nullable(),
+  receivedAt: z.iso.date().optional(),
 });
 
 export async function recordPaymentAction(input: unknown): Promise<ActionResult> {
@@ -337,6 +338,7 @@ export async function recordPaymentAction(input: unknown): Promise<ActionResult>
     revalidatePath("/orders");
     revalidatePath("/dashboard");
     revalidatePath("/reports");
+    revalidatePath("/transactions");
     return { ok: true };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : "Could not record payment." };
@@ -353,7 +355,7 @@ const createExpenseSchema = z.object({
   currency: z.string().trim().length(3).default("GHS"),
   method: paymentMethodSchema.default("momo"),
   reference: z.string().trim().max(120).optional().nullable(),
-  incurredAt: z.string().optional().nullable(),
+  incurredAt: z.iso.date().optional().nullable(),
 });
 
 export async function createExpenseAction(input: unknown): Promise<ActionResult> {
@@ -362,12 +364,16 @@ export async function createExpenseAction(input: unknown): Promise<ActionResult>
     return { ok: false, error: parsed.error.issues[0]?.message ?? "Check expense details." };
   }
   const { user, workspace } = await requireCurrentWorkspace();
+  if (workspace.role !== "owner" && workspace.role !== "admin") {
+    return { ok: false, error: "Only workspace owners and admins can record outgoing transactions." };
+  }
   try {
     await createWorkspaceExpense(workspace.workspaceId, {
       ...(parsed.data as CreateExpenseInput),
       recordedBy: user.name || user.email,
     });
     revalidatePath("/reports");
+    revalidatePath("/transactions");
     revalidatePath("/orders");
     revalidatePath("/dashboard");
     return { ok: true };
@@ -586,6 +592,7 @@ export async function resolvePendingActionAction(
           if (result.status === "confirmed" || result.status === "already_confirmed") {
             revalidatePath("/orders");
             revalidatePath("/reports");
+            revalidatePath("/transactions");
             revalidatePath("/dashboard");
             return { ok: true };
           }
@@ -597,6 +604,7 @@ export async function resolvePendingActionAction(
           if (result.status === "confirmed" || result.status === "already_confirmed") {
             revalidatePath("/orders");
             revalidatePath("/reports");
+            revalidatePath("/transactions");
             revalidatePath("/dashboard");
             return { ok: true };
           }

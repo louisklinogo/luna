@@ -12,6 +12,9 @@
   },
   "dependencies": {
     "@ai-sdk/react": "4.0.198",
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@aws-sdk/s3-presigned-post": "3.1189.0",
+    "@aws-sdk/s3-request-presigner": "3.1189.0",
     "@better-auth/drizzle-adapter": "1.7.30",
     "@luna/database": "workspace:*",
     "@luna/domain": "workspace:*",

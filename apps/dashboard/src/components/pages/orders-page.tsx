@@ -35,6 +35,7 @@ import { Button } from "@/components/workspace-button";
 import { Input, InputBase, Select, SelectItem, Textarea } from "@/components/workspace-fields";
 import { PageHeader } from "@/components/page-header";
 import { Sheet, SheetBody, SheetHeader, SheetOverlay } from "@/components/sheet";
+import { downloadOrderDocument } from "@/lib/order-documents";
 
 type OrderFilter = "all" | "in_production" | "ready" | "balance_due" | "delivered";
 
@@ -83,11 +84,13 @@ function formatDateLabel(iso: string | null): string {
 }
 
 export function OrdersPage({
+  workspaceName,
   orders,
   contacts,
   measurements,
   catalogItems,
 }: {
+  workspaceName: string;
   orders: OrderRecord[];
   contacts: WorkspaceContactRecord[];
   measurements: ClientMeasurementRecord[];
@@ -307,6 +310,7 @@ export function OrdersPage({
 
       {selectedOrder && (
         <OrderDetailSheet
+          workspaceName={workspaceName}
           order={selectedOrder}
           onClose={() => setSelectedOrderId(null)}
           onChanged={() => router.refresh()}
@@ -333,10 +337,12 @@ export function OrdersPage({
 // ── Order Detail & Production Slide-Over Sheet ───────────────────────────────
 
 function OrderDetailSheet({
+  workspaceName,
   order,
   onClose,
   onChanged,
 }: {
+  workspaceName: string;
   order: OrderRecord;
   onClose: () => void;
   onChanged: () => void;
@@ -348,6 +354,7 @@ function OrderDetailSheet({
   );
   const [payMethod, setPayMethod] = useState<PaymentMethodValue>("momo");
   const [payReference, setPayReference] = useState("");
+  const [payDate, setPayDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [payNotes, setPayNotes] = useState("");
   const [isRecordingPayment, setIsRecordingPayment] = useState(false);
 
@@ -391,6 +398,7 @@ function OrderDetailSheet({
       method: payMethod,
       reference: payReference || null,
       notes: payNotes || null,
+      receivedAt: payDate,
     });
     setIsRecordingPayment(false);
     if (!result.ok) {
@@ -413,6 +421,13 @@ function OrderDetailSheet({
         />
         <SheetBody className="border-t border-border">
           <div className="flex flex-col gap-6">
+            {order.status !== "draft" && order.status !== "cancelled" && (
+              <div className="flex justify-end">
+                <Button type="button" size="small" variant="secondary" onClick={() => {
+                  void downloadOrderDocument(workspaceName, order).catch(() => setError("Could not download the invoice."));
+                }}>Download invoice</Button>
+              </div>
+            )}
             {error && (
               <p role="alert" className="text-sm text-destructive">
                 {error}
@@ -555,9 +570,12 @@ function OrderDetailSheet({
                           {payment.notes ? ` — ${payment.notes}` : ""}
                         </p>
                       </div>
-                      <span className="text-sm font-medium font-semibold text-secondary-foreground tabular-nums">
-                        +{formatCurrencyMinor(payment.amountMinor, payment.currency)}
-                      </span>
+                      <div className="flex flex-wrap items-center justify-end gap-2">
+                        <span className="text-sm font-semibold tabular-nums">+{formatCurrencyMinor(payment.amountMinor, payment.currency)}</span>
+                        <Button type="button" size="small" variant="secondary" onClick={() => {
+                          void downloadOrderDocument(workspaceName, order, payment).catch(() => setError("Could not download the receipt."));
+                        }}>Download receipt</Button>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -571,11 +589,14 @@ function OrderDetailSheet({
                   <Input
                     label={`Amount (${order.currency})`}
                     type="number"
+                    min="0.01"
+                    step="0.01"
                     placeholder="e.g. 1500.00"
                     value={payAmount}
                     onChange={setPayAmount}
                     isRequired
                   />
+                  <Input label="Date received" type="date" value={payDate} onChange={setPayDate} isRequired />
                   <div>
                     <span className="mb-1.5 block text-sm font-medium text-foreground">Method</span>
                     <Select

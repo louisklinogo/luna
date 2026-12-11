@@ -9,6 +9,7 @@ import {
 } from "@luna/database";
 import { z } from "zod";
 import { requireCurrentWorkspace } from "@/lib/workspace-auth";
+import { isBespokeCatalog } from "@/lib/workspace-options";
 
 export type CatalogActionResult =
   | { ok: true; item: CatalogItemRecord }
@@ -51,7 +52,7 @@ const catalogItemPayload = z.object({
     }, "Variant names must be different from each other"),
 });
 
-function toCatalogItemInput(payload: z.infer<typeof catalogItemPayload>): CatalogItemInput {
+function toCatalogItemInput(payload: z.infer<typeof catalogItemPayload>, bespoke: boolean): CatalogItemInput {
   return {
     kind: payload.kind,
     name: payload.name,
@@ -59,7 +60,7 @@ function toCatalogItemInput(payload: z.infer<typeof catalogItemPayload>): Catalo
     sku: payload.sku ?? null,
     priceMinor: priceToMinor(payload.price) ?? 0,
     currency: payload.currency.toUpperCase(),
-    availability: payload.kind === "service" ? null : payload.availability ?? null,
+    availability: payload.kind === "service" ? null : bespoke ? "made_to_order" : payload.availability ?? null,
     status: payload.status,
     durationMinutes: payload.durationMinutes ?? null,
     variants: payload.variants.map((variant) => ({
@@ -85,7 +86,7 @@ export async function createCatalogItemAction(input: unknown): Promise<CatalogAc
 
   try {
     const { workspace } = await requireCurrentWorkspace();
-    const item = await createCatalogItem(workspace.workspaceId, toCatalogItemInput(parsed.data));
+    const item = await createCatalogItem(workspace.workspaceId, toCatalogItemInput(parsed.data, isBespokeCatalog(workspace.industry, workspace.name)));
     return { ok: true, item };
   } catch (error) {
     return { ok: false, error: errorMessageFor(error) };
@@ -103,7 +104,7 @@ export async function updateCatalogItemAction(itemId: unknown, input: unknown): 
 
   try {
     const { workspace } = await requireCurrentWorkspace();
-    const item = await updateCatalogItem(workspace.workspaceId, parsedItemId.data, toCatalogItemInput(parsed.data));
+    const item = await updateCatalogItem(workspace.workspaceId, parsedItemId.data, toCatalogItemInput(parsed.data, isBespokeCatalog(workspace.industry, workspace.name)));
     return { ok: true, item };
   } catch (error) {
     return { ok: false, error: errorMessageFor(error) };

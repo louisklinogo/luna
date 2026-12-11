@@ -197,6 +197,7 @@ export interface CreateExpenseInput {
 export interface WorkspaceFinancialSummary {
   currency: string;
   bookedRevenueMinor: number;
+  bookedOrdersCount: number;
   cashCollectedMinor: number;
   accountsReceivableMinor: number;
   directCogsMinor: number;
@@ -207,6 +208,8 @@ export interface WorkspaceFinancialSummary {
   netCashFlowMinor: number;
   activeOrdersCount: number;
   activeGarmentUnitsCount: number;
+  deliveredOrdersCount: number;
+  deliveredGarmentUnits: Array<{ garmentType: string; units: number }>;
   paymentMethodBreakdown: Array<{ method: PaymentMethodValue; amountMinor: number; count: number }>;
   monthlySeries: Array<{
     month: string;
@@ -953,8 +956,27 @@ export async function recordOrderPayment(workspaceId: string, input: RecordPayme
   };
 }
 
-export async function listWorkspaceExpenses(workspaceId: string, limit = 300): Promise<ExpenseEntryRecord[]> {
-  const rows = await getDatabase()
+type FinancePeriod = { from: Date; to: Date };
+
+export async function listWorkspacePaymentTransactions(workspaceId: string, period: FinancePeriod) {
+  const rows = await getDatabase().select({
+    id: payments.id, date: payments.receivedAt, amountMinor: payments.amountMinor,
+    currency: payments.currency, method: payments.method, reference: payments.reference,
+    hasEvidence: sql<boolean>`${payments.receiptFileKey} is not null`,
+    reconciled: sql<boolean>`${payments.reconciledAt} is not null`,
+    orderNumber: orders.orderNumber, contactName: contacts.displayName,
+  }).from(payments)
+    .innerJoin(orders, and(eq(orders.workspaceId, payments.workspaceId), eq(orders.id, payments.orderId)))
+    .innerJoin(contacts, and(eq(contacts.workspaceId, orders.workspaceId), eq(contacts.id, orders.contactId)))
+    .where(and(eq(payments.workspaceId, workspaceId), gte(payments.receivedAt, period.from), lte(payments.receivedAt, period.to)))
+    .orderBy(desc(payments.receivedAt), desc(payments.id));
+  return rows.map((row) => ({ ...row, date: row.date.toISOString() }));
+}
+
+export async function listWorkspaceExpenses(workspaceId: string, limit?: number, period?: FinancePeriod): Promise<ExpenseEntryRecord[]> {
+  const filters = [eq(expenseEntries.workspaceId, workspaceId)];
+  if (period) filters.push(gte(expenseEntries.incurredAt, period.from), lte(expenseEntries.incurredAt, period.to));
+  const query = getDatabase()
     .select({
       id: expenseEntries.id,
       workspaceId: expenseEntries.workspaceId,
@@ -975,9 +997,9 @@ export async function listWorkspaceExpenses(workspaceId: string, limit = 300): P
     })
     .from(expenseEntries)
     .leftJoin(orders, and(eq(orders.workspaceId, expenseEntries.workspaceId), eq(orders.id, expenseEntries.orderId)))
-    .where(eq(expenseEntries.workspaceId, workspaceId))
-    .orderBy(desc(expenseEntries.incurredAt), desc(expenseEntries.createdAt))
-    .limit(limit);
+    .where(and(...filters))
+    .orderBy(desc(expenseEntries.incurredAt), desc(expenseEntries.createdAt));
+  const rows = await (limit === undefined && period ? query : query.limit(limit ?? 300));
 
   return rows.map((row) => ({
     ...row,
@@ -985,6 +1007,28 @@ export async function listWorkspaceExpenses(workspaceId: string, limit = 300): P
     incurredAt: row.incurredAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
   }));
+}
+
+export async function getPaymentEvidence(workspaceId: string, paymentId: string) {
+  const [payment] = await getDatabase().select({ fileKey: payments.receiptFileKey })
+    .from(payments).where(and(eq(payments.workspaceId, workspaceId), eq(payments.id, paymentId)));
+  return payment ?? null;
+}
+
+export async function attachPaymentEvidence(workspaceId: string, paymentId: string, fileKey: string) {
+  const [payment] = await getDatabase().update(payments).set({ receiptFileKey: fileKey })
+    .where(and(eq(payments.workspaceId, workspaceId), eq(payments.id, paymentId), sql`${payments.receiptFileKey} is null`))
+    .returning({ id: payments.id });
+  return Boolean(payment);
+}
+
+export async function reconcileWorkspacePayment(workspaceId: string, paymentId: string, userId: string) {
+  const [payment] = await getDatabase().update(payments).set({ reconciledAt: new Date(), reconciledBy: userId })
+    .where(and(eq(payments.workspaceId, workspaceId), eq(payments.id, paymentId),
+      sql`${payments.reconciledAt} is null`,
+      sql`(${payments.receiptFileKey} is not null or nullif(btrim(${payments.reference}), '') is not null)`))
+    .returning({ id: payments.id });
+  return Boolean(payment);
 }
 
 export async function createWorkspaceExpense(workspaceId: string, input: CreateExpenseInput): Promise<ExpenseEntryRecord> {
@@ -1037,28 +1081,51 @@ export async function createWorkspaceExpense(workspaceId: string, input: CreateE
 export async function getWorkspaceFinancialSummary(
   workspaceId: string,
   options?: { from?: Date; to?: Date },
+  db: Pick<ReturnType<typeof getDatabase>, "select"> = getDatabase(),
 ): Promise<WorkspaceFinancialSummary> {
-  const db = getDatabase();
   const paymentConds = [eq(payments.workspaceId, workspaceId)];
   const expenseConds = [eq(expenseEntries.workspaceId, workspaceId)];
-  const orderConds = [eq(orders.workspaceId, workspaceId), sql`${orders.status} <> 'cancelled'`];
+  const bookedOrderConds = [eq(orders.workspaceId, workspaceId), sql`${orders.status} not in ('draft', 'cancelled')`];
+  const deliveryConds = [eq(orderGarments.workspaceId, workspaceId), sql`${orderGarments.deliveredAt} is not null`];
 
   if (options?.from) {
     paymentConds.push(gte(payments.receivedAt, options.from));
     expenseConds.push(gte(expenseEntries.incurredAt, options.from));
-    orderConds.push(gte(orders.createdAt, options.from));
+    bookedOrderConds.push(gte(orders.createdAt, options.from));
+    deliveryConds.push(gte(orderGarments.deliveredAt, options.from));
   }
   if (options?.to) {
     paymentConds.push(lte(payments.receivedAt, options.to));
     expenseConds.push(lte(expenseEntries.incurredAt, options.to));
-    orderConds.push(lte(orders.createdAt, options.to));
+    bookedOrderConds.push(lte(orders.createdAt, options.to));
+    deliveryConds.push(lte(orderGarments.deliveredAt, options.to));
   }
 
-  const [periodPayments, periodExpenses, periodOrders, allOrders] = await Promise.all([
+  const [periodPayments, periodExpenses, periodOrders, balances, periodDeliveries, completedOrders] = await Promise.all([
     db.select().from(payments).where(and(...paymentConds)),
     db.select().from(expenseEntries).where(and(...expenseConds)),
-    db.select().from(orders).where(and(...orderConds)),
-    listWorkspaceOrders(workspaceId, 500),
+    db.select({ totalMinor: orders.totalMinor }).from(orders).where(and(...bookedOrderConds)),
+    db.select({
+      status: orders.status,
+      total: sql<number>`case when ${orders.totalMinor} > 0 then ${orders.totalMinor} else (
+        select coalesce(sum(${orderGarments.quantity} * ${orderGarments.unitPriceMinor}), 0)
+        from ${orderGarments} where ${orderGarments.orderId} = ${orders.id} and ${orderGarments.workspaceId} = ${workspaceId}
+      ) end`.mapWith(Number),
+      paid: sql<number>`(select coalesce(sum(${payments.amountMinor}), 0)
+        from ${payments} where ${payments.orderId} = ${orders.id} and ${payments.workspaceId} = ${workspaceId})`.mapWith(Number),
+      garmentUnits: sql<number>`(select coalesce(sum(${orderGarments.quantity}), 0)
+        from ${orderGarments} where ${orderGarments.orderId} = ${orders.id} and ${orderGarments.workspaceId} = ${workspaceId})`.mapWith(Number),
+    }).from(orders).where(and(eq(orders.workspaceId, workspaceId), sql`${orders.status} not in ('draft', 'cancelled')`)),
+    db.select({
+      garmentType: orderGarments.garmentType,
+      units: sql<number>`sum(${orderGarments.quantity})`.mapWith(Number),
+    }).from(orderGarments).where(and(...deliveryConds)).groupBy(orderGarments.garmentType),
+    db.select({ deliveredAt: sql<Date>`max(${orderGarments.deliveredAt})`.mapWith(orderGarments.deliveredAt) })
+      .from(orderGarments)
+      .innerJoin(orders, and(eq(orders.id, orderGarments.orderId), eq(orders.workspaceId, orderGarments.workspaceId)))
+      .where(and(eq(orderGarments.workspaceId, workspaceId), eq(orders.status, "delivered")))
+      .groupBy(orderGarments.orderId)
+      .having(sql`count(*) = count(${orderGarments.deliveredAt})`),
   ]);
 
   const cashCollectedMinor = periodPayments.reduce((sum, p) => sum + p.amountMinor, 0);
@@ -1078,12 +1145,10 @@ export async function getWorkspaceFinancialSummary(
     }
   }
 
-  const activeOrders = allOrders.filter((o) => o.status !== "cancelled");
-  const accountsReceivableMinor = activeOrders.reduce((sum, o) => sum + o.balanceMinor, 0);
-  const activeOrdersCount = activeOrders.filter((o) => o.status !== "delivered").length;
-  const activeGarmentUnitsCount = activeOrders
-    .filter((o) => o.status !== "delivered")
-    .reduce((sum, o) => sum + o.garmentUnitsCount, 0);
+  const accountsReceivableMinor = balances.reduce((sum, order) => sum + Math.max(0, order.total - order.paid), 0);
+  const activeOrders = balances.filter((order) => order.status !== "delivered");
+  const activeOrdersCount = activeOrders.length;
+  const activeGarmentUnitsCount = activeOrders.reduce((sum, order) => sum + order.garmentUnits, 0);
 
   const methodMap = new Map<PaymentMethodValue, { amountMinor: number; count: number }>();
   for (const p of periodPayments) {
@@ -1116,6 +1181,7 @@ export async function getWorkspaceFinancialSummary(
   return {
     currency: "GHS",
     bookedRevenueMinor,
+    bookedOrdersCount: periodOrders.length,
     cashCollectedMinor,
     accountsReceivableMinor,
     directCogsMinor,
@@ -1126,6 +1192,9 @@ export async function getWorkspaceFinancialSummary(
     netCashFlowMinor,
     activeOrdersCount,
     activeGarmentUnitsCount,
+    deliveredOrdersCount: completedOrders.filter(({ deliveredAt }) =>
+      (!options?.from || deliveredAt >= options.from) && (!options?.to || deliveredAt <= options.to)).length,
+    deliveredGarmentUnits: periodDeliveries,
     paymentMethodBreakdown: Array.from(methodMap.entries()).map(([method, stats]) => ({
       method,
       amountMinor: stats.amountMinor,

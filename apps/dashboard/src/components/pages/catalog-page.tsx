@@ -68,7 +68,7 @@ function statusPayload(item: CatalogItemRecord, status: CatalogItemStatusValue) 
   };
 }
 
-export function CatalogPage({ items }: { items: CatalogItemRecord[] }) {
+export function CatalogPage({ items, bespoke = false }: { items: CatalogItemRecord[]; bespoke?: boolean }) {
   const router = useRouter();
   const [kindFilter, setKindFilter] = useState<KindFilter>("all");
   const [viewFilter, setViewFilter] = useState<ViewFilter>("active");
@@ -86,7 +86,7 @@ export function CatalogPage({ items }: { items: CatalogItemRecord[] }) {
     return items.filter((item) => {
       if (kindFilter !== "all" && item.kind !== kindFilter) return false;
       if (viewFilter !== "all" && item.status !== viewFilter) return false;
-      if (availabilityFilter !== "any" && item.availability !== availabilityFilter) return false;
+      if (!bespoke && availabilityFilter !== "any" && item.availability !== availabilityFilter) return false;
       if (!normalizedQuery) return true;
       const searchable = [
         item.name,
@@ -98,7 +98,7 @@ export function CatalogPage({ items }: { items: CatalogItemRecord[] }) {
         .toLocaleLowerCase();
       return searchable.includes(normalizedQuery);
     });
-  }, [items, kindFilter, viewFilter, availabilityFilter, query]);
+  }, [items, kindFilter, viewFilter, availabilityFilter, query, bespoke]);
 
   async function changeStatus(item: CatalogItemRecord, status: CatalogItemStatusValue) {
     setActionError(null);
@@ -114,7 +114,7 @@ export function CatalogPage({ items }: { items: CatalogItemRecord[] }) {
     {
       accessorFn: (item) => item.name,
       id: "item",
-      header: "Product or service",
+      header: bespoke ? "Garment or service" : "Product or service",
       cell: ({ row }) => (
         <button
           type="button"
@@ -269,7 +269,7 @@ export function CatalogPage({ items }: { items: CatalogItemRecord[] }) {
         <SelectItem id="all" textValue="All statuses">All statuses</SelectItem>
       </Select>
 
-      <Select
+      {!bespoke && <Select
         aria-label="Filter catalog by availability"
         selectedKey={availabilityFilter}
         onSelectionChange={(key) => {
@@ -291,7 +291,7 @@ export function CatalogPage({ items }: { items: CatalogItemRecord[] }) {
         <SelectItem id="low_stock" textValue="Low stock">Low stock</SelectItem>
         <SelectItem id="out_of_stock" textValue="Out of stock">Out of stock</SelectItem>
         <SelectItem id="made_to_order" textValue="Made to order">Made to order</SelectItem>
-      </Select>
+      </Select>}
 
       <InputBase
         aria-label="Search catalog"
@@ -323,11 +323,11 @@ export function CatalogPage({ items }: { items: CatalogItemRecord[] }) {
 
       <WorkspaceDataTable
         ariaLabel="Catalog"
-        columns={columns}
+        columns={bespoke ? columns.filter(({ id }) => id !== "variants" && id !== "availability") : columns}
         data={visibleItems}
         emptyMessage={
           items.length === 0
-            ? "No items in the catalog. Add a product or service."
+            ? bespoke ? "Add a garment or service to the catalog." : "No items in the catalog. Add a product or service."
             : "No matching items."
         }
         itemLabel="item"
@@ -348,6 +348,7 @@ export function CatalogPage({ items }: { items: CatalogItemRecord[] }) {
 
       {dialog.open && (
         <CatalogItemDialog
+          bespoke={bespoke}
           item={dialog.item}
           onClose={() => setDialog({ open: false, item: null })}
           onSaved={() => setDialog({ open: false, item: null })}

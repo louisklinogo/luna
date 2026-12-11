@@ -503,6 +503,8 @@ export const payments = pgTable("payment", {
   method: paymentMethod("method").notNull().default("momo"),
   reference: text("reference"),
   receiptFileKey: text("receipt_file_key"),
+  reconciledAt: timestamp("reconciled_at", { withTimezone: true }),
+  reconciledBy: text("reconciled_by"),
   notes: text("notes"),
   receivedAt: timestamp("received_at", { withTimezone: true }).notNull().defaultNow(),
   recordedBy: text("recorded_by"),

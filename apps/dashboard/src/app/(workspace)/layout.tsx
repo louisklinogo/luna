@@ -50,6 +50,7 @@ async function AuthenticatedWorkspace({ children }: { children: ReactNode }) {
           workspaceName={workspace.name}
           userName={user.name}
           userEmail={user.email}
+          canReadFinance={workspace.role === "owner" || workspace.role === "admin"}
         >
           {children}
         </WorkspaceShell>

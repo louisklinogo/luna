@@ -6,6 +6,8 @@ import { usePathname, useRouter } from "next/navigation";
 import {
   RiAsterisk,
   RiBankLine,
+  RiExchangeDollarLine,
+  RiShoppingBag3Line,
   RiCalendarLine,
   RiChat3Line,
   RiCustomerServiceLine,
@@ -58,6 +60,8 @@ const navigationItems = [
   { key: "inbox", label: "Inbox", icon: RiCustomerServiceLine, href: "/inbox" },
   { key: "contacts", label: "Clients", icon: RiGroupLine, href: "/contacts" },
   { key: "bookings", label: "Bookings", icon: RiCalendarLine, href: "/bookings" },
+  { key: "orders", label: "Orders", icon: RiShoppingBag3Line, href: "/orders" },
+  { key: "transactions", label: "Transactions", icon: RiExchangeDollarLine, href: "/transactions" },
   { key: "catalog", label: "Catalog", icon: RiImageAiLine, href: "/catalog" },
   { key: "automation", label: "Automation", icon: RiAsterisk, href: "/automation" },
   { key: "reports", label: "Reports", icon: RiBankLine, href: "/reports" },
@@ -75,15 +79,17 @@ function Navigation({
   unreadMessageCount,
   expanded,
   onNavigate,
+  canReadFinance,
 }: {
   selected: string;
   unreadMessageCount: number;
   expanded: boolean;
   onNavigate?: () => void;
+  canReadFinance: boolean;
 }) {
   return (
     <nav aria-label="Workspace" className="flex flex-col gap-1">
-      {navigationItems.map((item) => {
+      {navigationItems.filter((item) => canReadFinance || item.key !== "transactions").map((item) => {
         const Icon = item.icon;
         const isSelected = selected === item.key;
         return (
@@ -119,11 +125,13 @@ export function WorkspaceShell({
   workspaceName,
   userName,
   userEmail,
+  canReadFinance = false,
 }: {
   children: ReactNode;
   workspaceName: string;
   userName: string;
   userEmail: string;
+  canReadFinance?: boolean;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -182,7 +190,7 @@ export function WorkspaceShell({
           <RiSearchLine aria-hidden />
           {sidebarExpanded && <span>Search</span>}
         </Button>
-        <Navigation selected={selected} unreadMessageCount={unreadMessageCount} expanded={sidebarExpanded} />
+        <Navigation selected={selected} unreadMessageCount={unreadMessageCount} expanded={sidebarExpanded} canReadFinance={canReadFinance} />
       </aside>
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -205,6 +213,7 @@ export function WorkspaceShell({
                 <SheetDescription className="truncate">{workspaceName}</SheetDescription>
               </SheetHeader>
               <Navigation
+                canReadFinance={canReadFinance}
                 selected={selected}
                 unreadMessageCount={unreadMessageCount}
                 expanded
@@ -288,7 +297,7 @@ export function WorkspaceShell({
           <CommandList>
             <CommandEmpty>No matching pages.</CommandEmpty>
             <CommandGroup heading="Workspace">
-              {navigationItems.map((item) => {
+              {navigationItems.filter((item) => canReadFinance || item.key !== "transactions").map((item) => {
                 const Icon = item.icon;
                 return (
                   <CommandItem
