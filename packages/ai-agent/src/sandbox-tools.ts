@@ -12,6 +12,40 @@ const mediaTypes: Record<string, string> = {
   png: "image/png", jpg: "image/jpeg",
 };
 
+function inlineAttachmentBytes(value: unknown): Uint8Array | undefined {
+  if (value instanceof Uint8Array) return Uint8Array.from(value);
+  if (value instanceof ArrayBuffer) return new Uint8Array(value);
+  if (typeof value === "object" && value !== null) {
+    const fileData = value as { type?: unknown; data?: unknown; text?: unknown; url?: unknown };
+    if (fileData.type === "text" && typeof fileData.text === "string") {
+      const bytes = new TextEncoder().encode(fileData.text);
+      return bytes.byteLength <= inputLimit ? bytes : undefined;
+    }
+    if (fileData.type === "data") return inlineAttachmentBytes(fileData.data);
+    if (fileData.type === "url") return inlineAttachmentBytes(fileData.url);
+    if (value instanceof URL) return inlineAttachmentBytes(value.toString());
+    return undefined;
+  }
+  if (typeof value !== "string" || value.length > inputLimit * 4) return undefined;
+
+  const dataUrl = /^data:[^,]*;base64,([a-zA-Z0-9+/]*={0,2})$/.exec(value);
+  const base64 = dataUrl?.[1] ?? (/^[a-zA-Z0-9+/]+={0,2}$/.test(value) ? value : undefined);
+  if (base64) {
+    if (base64.length % 4 !== 0 || base64.length > Math.ceil(inputLimit / 3) * 4) return undefined;
+    const bytes = Uint8Array.from(Buffer.from(base64, "base64"));
+    return bytes.byteLength <= inputLimit && Buffer.from(bytes).toString("base64") === base64 ? bytes : undefined;
+  }
+
+  const dataText = /^data:[^,]*,([\s\S]*)$/.exec(value)?.[1];
+  if (dataText === undefined) return undefined;
+  try {
+    const bytes = new TextEncoder().encode(decodeURIComponent(dataText));
+    return bytes.byteLength <= inputLimit ? bytes : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function prepareSandboxInput(messages: ModelMessage[]) {
   const files: Array<{ label: string; filename: string; data: Uint8Array }> = [];
   const lastUser = messages.map(({ role }) => role).lastIndexOf("user");
@@ -25,14 +59,7 @@ export function prepareSandboxInput(messages: ModelMessage[]) {
         const name = fileName.safeParse(part.filename);
         const allowed = ["text/csv", "text/plain", "application/json"].includes(part.mediaType);
         if (!name.success || !allowed) return { type: "text", text: "[Unsupported attachment]" };
-        let data: Uint8Array | undefined;
-        if (part.data instanceof Uint8Array) data = Uint8Array.from(part.data);
-        else if (part.data instanceof ArrayBuffer) data = new Uint8Array(part.data);
-        else {
-          const value = String(part.data);
-          const base64 = /^data:[^,]+;base64,([a-zA-Z0-9+/=]+)$/.exec(value)?.[1] ?? (/^[a-zA-Z0-9+/=]+$/.test(value) ? value : undefined);
-          if (base64 && base64.length <= Math.ceil(inputLimit / 3) * 4) data = Uint8Array.from(Buffer.from(base64, "base64"));
-        }
+        const data = inlineAttachmentBytes(part.data);
         if (!data || data.byteLength > inputLimit) return { type: "text", text: "[Attachment unavailable or too large]" };
         const label = `attachment-${files.length + 1}`;
         files.push({ label, filename: name.data, data });
