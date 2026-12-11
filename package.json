@@ -1,0 +1,30 @@
+{
+  "name": "luna-whatsapp-suite",
+  "private": true,
+  "packageManager": "bun@1.4.3",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "bun run build:domain && bun run build:database && bun run --parallel --filter @luna/dashboard --filter @luna/whatsapp-worker dev",
+    "dev:dashboard": "bun run build:domain && bun run build:database && bun run --filter @luna/dashboard dev",
+    "dev:assistant": "bun run build:domain && bun run build:database && bun run --parallel --filter @luna/dashboard --filter @luna/ai-agent dev",
+    "dev:worker": "bun run build:domain && bun run build:database && bun run --filter @luna/whatsapp-worker dev",
+    "build:domain": "bun run --filter @luna/domain build",
+    "build:database": "bun run --filter @luna/database build",
+    "dev:agent": "bun --env-file=.env.local run --filter @luna/ai-agent dev",
+    "check:agent": "bun run --filter @luna/ai-agent check",
+    "test:agent": "bun run --filter @luna/ai-agent test",
+    "build:dashboard": "bun run build:domain && bun run build:database && bun run --filter @luna/dashboard build",
+    "build:worker": "bun run build:domain && bun run build:database && bun run --filter @luna/whatsapp-worker build",
+    "check": "bun run build:domain && bun run build:database && bun run --filter @luna/ai-agent check && bun run --filter @luna/dashboard typecheck && bun run --filter @luna/whatsapp-worker check",
+    "test:domain": "bun run --filter @luna/domain test",
+    "test:worker": "bun run --filter @luna/whatsapp-worker test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.64.0",
+    "typescript": "6.0.3",
+    "vitest": "5.0.0"
+  }
+}

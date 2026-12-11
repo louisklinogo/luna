@@ -1,0 +1,30 @@
+{
+  "name": "@luna/whatsapp-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "check": "tsc --noEmit -p tsconfig.json",
+    "dev": "bun run build && node --env-file=../../.env.local dist/index.js 2>&1 | node scripts/dev-filter.mjs",
+    "start": "node dist/index.js",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@luna/database": "workspace:*",
+    "@luna/domain": "workspace:*",
+    "@open-wa/client": "5.5.1",
+    "@open-wa/core": "5.5.1",
+    "@open-wa/driver-puppeteer": "5.5.1",
+    "pg": "8.23.0",
+    "pg-boss": "12.32.0",
+    "qrcode": "^1.5.4",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "24.7.2",
+    "@types/pg": "8.20.0",
+    "@types/qrcode": "^1.5.6",
+    "typescript": "6.0.3"
+  }
+}

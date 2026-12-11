@@ -1,0 +1,16 @@
+node_modules/
+.trigger/
+.next/
+dist/
+coverage/
+playwright-report/
+test-results/
+.env
+.env.*
+!.env.example
+keys.txt
+/secret.txt
+/deepgram-api-key.txt
+apps/whatsapp-worker/.data/
+*.log
+.DS_Store
