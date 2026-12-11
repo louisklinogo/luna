@@ -32,7 +32,7 @@ export async function startWorkspaceChatSession(input: unknown) {
 
 export async function authorizeWorkspaceChatMessage(value: unknown) {
   const { chatId, user, workspace } = await requireOwnChatId(value);
-  const secret = process.env.TRIGGER_SECRET_KEY;
+  const secret = process.env.LUNA_CHAT_SIGNING_SECRET;
   if (!secret) throw new Error("Staff chat is not configured");
   return signStaffChatGrant(chatId, {
     workspaceId: workspace.workspaceId,

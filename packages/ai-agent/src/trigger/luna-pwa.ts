@@ -10,7 +10,7 @@ export const lunaPwaAgent = chat.agent({
   storage: defaultStorage,
   telemetry: { recordUserMessage: false, recordClientData: false },
   run: async ({ chatId, messages, signal, streamText, clientData: grant }) => {
-    const secret = process.env.TRIGGER_SECRET_KEY;
+    const secret = process.env.LUNA_CHAT_SIGNING_SECRET;
     if (!secret) throw new Error("Staff chat is not configured");
     const clientData = await verifyStaffChatGrant(chatId, grant, secret);
     return streamText({
