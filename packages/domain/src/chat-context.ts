@@ -14,6 +14,7 @@ const staffChatGrantSchema = staffChatContextSchema.extend({
 });
 
 const encoder = new TextEncoder();
+const STAFF_CHAT_GRANT_TTL_MS = 24 * 60 * 60_000;
 
 function signedMessage(chatId: string, context: StaffChatContext, expiresAt: number) {
   return encoder.encode(JSON.stringify([
@@ -26,7 +27,7 @@ function signingKey(secret: string) {
 }
 
 export async function signStaffChatGrant(chatId: string, context: StaffChatContext, secret: string) {
-  const expiresAt = Date.now() + 5 * 60_000;
+  const expiresAt = Date.now() + STAFF_CHAT_GRANT_TTL_MS;
   const bytes = await crypto.subtle.sign("HMAC", await signingKey(secret), signedMessage(chatId, context, expiresAt));
   const signature = Array.from(new Uint8Array(bytes), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return { ...context, expiresAt, signature };
