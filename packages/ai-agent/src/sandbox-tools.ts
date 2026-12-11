@@ -26,12 +26,12 @@ export function prepareSandboxInput(messages: ModelMessage[]) {
         const allowed = ["text/csv", "text/plain", "application/json"].includes(part.mediaType);
         if (!name.success || !allowed) return { type: "text", text: "[Unsupported attachment]" };
         let data: Uint8Array | undefined;
-        if (part.data instanceof Uint8Array) data = part.data;
+        if (part.data instanceof Uint8Array) data = Uint8Array.from(part.data);
         else if (part.data instanceof ArrayBuffer) data = new Uint8Array(part.data);
         else {
           const value = String(part.data);
           const base64 = /^data:[^,]+;base64,([a-zA-Z0-9+/=]+)$/.exec(value)?.[1] ?? (/^[a-zA-Z0-9+/=]+$/.test(value) ? value : undefined);
-          if (base64 && base64.length <= Math.ceil(inputLimit / 3) * 4) data = Buffer.from(base64, "base64");
+          if (base64 && base64.length <= Math.ceil(inputLimit / 3) * 4) data = Uint8Array.from(Buffer.from(base64, "base64"));
         }
         if (!data || data.byteLength > inputLimit) return { type: "text", text: "[Attachment unavailable or too large]" };
         const label = `attachment-${files.length + 1}`;
